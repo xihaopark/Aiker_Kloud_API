@@ -1,6 +1,6 @@
 # Aiker Partner API Contract
 
-Version: v1
+Version: v1. Last updated: 2026-12-28
 
 Base path:
 
@@ -78,6 +78,51 @@ Example:
 
 Unknown feature codes return `422`.
 
+## Business Type, Plan and Phone Numbers
+
+These fields describe the customer's account. Send them on Create Tenant, and
+use [Update Tenant](#update-tenant) when they change.
+
+```json
+{
+  "business_type": "amazon",
+  "plan_code": "pro1000",
+  "phone_numbers": [
+    {
+      "number": "+12125550100",
+      "number_type": "local",
+      "sms2email_included": true
+    }
+  ]
+}
+```
+
+| Field | Type | Rules |
+|---|---|---|
+| `business_type` | string | See the values below. |
+| `plan_code` | string or `null` | OneSuite defines the codes, currently `payg` and `pro1000`. 1 to 64 letters, digits, `_`, `-` or `.`, starting with a letter or digit. |
+| `phone_numbers` | list | The full current list, up to 100. It replaces the stored list; `[]` clears it. |
+| `phone_numbers[].number` | string, required | E.164, such as `+12125550100`. No duplicates. |
+| `phone_numbers[].number_type` | string or `null` | Optional. A short name such as `local`: up to 32 letters, digits, `_` or `-`. Stored in lowercase. |
+| `phone_numbers[].sms2email_included` | boolean | Optional, default `false`. |
+
+`business_type` values:
+
+| Value | Product |
+|---|---|
+| `amazon` | E-commerce customer service, for an Amazon seller |
+| `ecommerce` | E-commerce customer service, marketplace not specified |
+| `front_desk` | AI phone front desk |
+
+- Any other value returns `422`. More marketplaces, such as Shopify and Walmart,
+  will be added here when they are available.
+- `amazon` and `ecommerce` give the customer the same product. Responses return
+  the value you sent.
+- An account created with `ecommerce` can be changed to `amazon` at any time with
+  Update Tenant. Nothing else on the account changes.
+- `plan_code` and `phone_numbers` are stored and returned. They do not change
+  billing, call routing or SMS.
+
 ## Tenant Status
 
 | Status | Meaning |
@@ -106,6 +151,15 @@ Request:
   "timezone": "America/Los_Angeles",
   "language": "en-US",
   "timezone_mode": "single",
+  "business_type": "amazon",
+  "plan_code": "pro1000",
+  "phone_numbers": [
+    {
+      "number": "+12125550100",
+      "number_type": "local",
+      "sms2email_included": true
+    }
+  ],
   "company": {
     "name": "Example Company",
     "phone": "+12135550100",
@@ -145,6 +199,11 @@ Notes:
 - `extensions` must contain at least one item.
 - If `id` is omitted, Aiker generates the tenant ID.
 - If a suggested `id` already exists for this partner, the API returns `409`.
+- `business_type`, `plan_code` and `phone_numbers` are optional. See
+  [Business Type, Plan and Phone Numbers](#business-type-plan-and-phone-numbers).
+- An unknown `business_type` returns `422` and the tenant is not created.
+- An invalid `plan_code` or `phone_numbers` does not stop the sign-up: the tenant
+  is created without that field. Check these fields in the response.
 
 Response: `201` with the full tenant detail object.
 
@@ -192,7 +251,65 @@ Authorization: Bearer <partner_api_key>
 ```
 
 Response includes company, AI settings, locations, contacts, appointments,
-Q&A rows, extensions, `status`, and `feature_flags`.
+Q&A rows, extensions, `status`, `feature_flags`, `business_type`, `plan_code`
+and `phone_numbers`.
+
+### Update Tenant
+
+```http
+PATCH /api/v1/tenants/{tenant_id}
+Content-Type: application/json
+Authorization: Bearer <partner_api_key>
+```
+
+Changes only the fields you send. Use it for plan, phone number, business type and
+company changes.
+
+Request:
+
+```json
+{
+  "business_type": "amazon",
+  "plan_code": "payg"
+}
+```
+
+Fields you can send:
+
+| Field | Notes |
+|---|---|
+| `business_type`, `plan_code`, `phone_numbers` | See [Business Type, Plan and Phone Numbers](#business-type-plan-and-phone-numbers). `plan_code: null` clears the plan. |
+| `company` | Any of `name`, `description`, `address`, `phone` |
+| `ai_settings` | Any of `welcome_message`, `voice`, `speech_rate` |
+| `timezone`, `language`, `timezone_mode` | |
+| `feature_flags` | Only the flags you send change |
+
+Behavior:
+
+- Contacts, Q&A, locations, appointments and extensions are never touched.
+- Changing between `front_desk` and an e-commerce value moves all portal users and
+  AI extensions of the tenant to that product.
+- Sending the same request again is safe and changes nothing.
+- An unknown field or invalid value returns `422` and nothing is saved.
+- `409` means the tenant uses both products, so its `business_type` is managed by
+  Aiker. Do not retry; contact Aiker.
+
+Response: `200` with the full tenant detail object.
+
+Field validation errors use this shape:
+
+```json
+{
+  "detail": [
+    {
+      "type": "extra_forbidden",
+      "loc": ["body", "plan"],
+      "msg": "Extra inputs are not permitted",
+      "input": "x"
+    }
+  ]
+}
+```
 
 ### Replace Tenant
 
@@ -202,7 +319,12 @@ Content-Type: application/json
 Authorization: Bearer <partner_api_key>
 ```
 
-Uses the same payload shape as Create Tenant.
+Uses the same payload shape as Create Tenant, except that `business_type`,
+`plan_code` and `phone_numbers` are ignored here and keep their stored values.
+
+**For changes to an existing customer, use [Update Tenant](#update-tenant).**
+Replace Tenant overwrites the contacts, Q&A and other settings that the customer
+has edited in the Aiker portal.
 
 Behavior:
 
@@ -332,6 +454,42 @@ Content-Type: application/json
 Authorization: Bearer <partner_api_key>
 ```
 
+### Update Extension
+
+```http
+PATCH /api/v1/tenants/{tenant_id}/extensions/{extension_number}
+Content-Type: application/json
+Authorization: Bearer <partner_api_key>
+```
+
+Changes only the fields you send. Request:
+
+```json
+{
+  "max_active_calls": 3
+}
+```
+
+You can send any of `max_active_calls` (whole number, 1 to 10), `sip_domain`,
+`sip_server`, `sip_username`, `sip_password`, `agent_id` and `skill`. The extension
+number cannot be changed. An unknown field or invalid value returns `422` and
+nothing is saved. An `agent_id` that belongs to another tenant returns `409`.
+
+Response: `200` with the extension. The password is never returned:
+
+```json
+{
+  "agent_id": "frontdesk",
+  "extension_number": "101",
+  "sip_domain": "example.sip.domain",
+  "sip_username": "101",
+  "sip_password_set": true,
+  "sip_server": "core1-us-lax.myippbx.com",
+  "skill": "receptionist_qa",
+  "max_active_calls": 3
+}
+```
+
 ### Delete Extension
 
 ```http
@@ -422,6 +580,11 @@ For most OSB-created portal users, use:
 
 Use `role: "admin"` only if OSB wants to mark the customer's primary portal
 account. Otherwise, `role: "user"` is enough.
+
+`business_type` is optional on Create User and Update User and takes the same
+values as on the tenant. If you leave it out on Create User, the user gets the
+tenant's `business_type`, so sending it on Create Tenant is enough. If neither is
+set, the user gets `front_desk`.
 
 ### Simple Tenant Data Model
 

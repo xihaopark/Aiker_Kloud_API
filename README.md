@@ -1,6 +1,6 @@
 # Aiker Partner API v1
 
-Last updated: 2026-06-13
+Last updated: 2026-12-28
 
 This repository is the external delivery package for Kloud / OneSuite Business
 integration with the Aiker Partner API v1.
@@ -24,7 +24,9 @@ plain email or commit them to source control.
 
 Aiker Partner API v1 supports:
 
-- Tenant create, list, detail, replace, soft-delete
+- Tenant create, list, detail, partial update, replace, soft-delete
+- Business type (`amazon`, `ecommerce`, `front_desk`), plan code and phone numbers
+  on each tenant
 - Tenant suspend and unsuspend
 - Tenant feature flags / entitlements
 - AI agent / SIP extension create, list, detail, update, delete
